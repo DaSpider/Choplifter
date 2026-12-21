@@ -10,7 +10,7 @@ const {pathToFileURL}=require('node:url');
    page.on('pageerror',e=>{console.error(e.message);errors.push(e.message)});
    page.setDefaultTimeout(5000);
    await page.goto(pathToFileURL(__dirname+'/index.html').href);
-   await page.click('#radio_open');
+   await page.click('#radio_jets');
    await page.waitForFunction(()=>source.buffer.sampleRate===10000);
    await page.click('#passagem');
    await page.waitForFunction(()=>source.buffer.numberOfChannels===2 && ctx.currentTime>.15);

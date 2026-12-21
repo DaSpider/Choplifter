@@ -68,8 +68,8 @@ $('#demo').onclick=()=>{
   mix=createMix(ctx);
   mix.score($('#music').checked);
   const plane={vx:370,y:90};
-  const cues=[[3,'tiro'],[3.12,'tiro'],[3.24,'tiro'],[3.43,'impacto',.54],[3.6,'brecha',.56],[3.6,'livres',.56],[4.14,'radio_open'],
-    [5,'canhao',-.7],[5.5,'alerta',-.2],[6,'tiro'],[6.12,'tiro'],[6.4,'explosao',-.4],
+  const cues=[[3,'tiro'],[3.12,'tiro'],[3.24,'tiro'],[3.43,'impacto',.54],[3.6,'brecha',.56],[3.6,'livres',.56],
+    [5,'canhao',-.7],[5.5,'alerta',-.2],[5.85,'radio_jets'],[6,'tiro'],[6.12,'tiro'],[6.4,'explosao',-.4],
     [11.6,'pouso'],[12.2,'embarque'],[12.6,'embarque'],[13,'embarque'],[15.9,'salvo']];
   mix.transition('partida');
   let lifted=false;
@@ -84,7 +84,7 @@ $('#demo').onclick=()=>{
     $('output').textContent=t<3?'Decolagem':t<7?'Combate':t<11?'Jato rasante':t<15?'Pouso e embarque':'Resgate';
   });
 };
-for(const id of ['partida','decolagem','passagem','jato','sirene','alerta','rotor','tiro','impacto','canhao','explosao','brecha','livres','trovao','chuva','radio_open','radio_jets','radio_full','radio_home','radio_clear','radio_move','giro','pouso','embarque','salvo','perda','trilha']){
+for(const id of ['partida','decolagem','passagem','jato','sirene','alerta','rotor','tiro','impacto','canhao','explosao','brecha','livres','trovao','chuva','radio_jets','radio_full','radio_clear','giro','pouso','embarque','salvo','perda','trilha']){
   const clip=Sons.clips[id], button=document.createElement('button');
   button.textContent='▶  '+clip.label;
   const meta=document.createElement('small');

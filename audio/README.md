@@ -4,7 +4,7 @@ Open index.html here to audition effects or run the 18-second mission. Try headp
 
 Keep this folder next to the Revamped HTML. Keep radio.js, sons.js and mix.js together. They work from disk without a server. The Remake edition is unchanged.
 
-- radio.js contains six short English dispatches generated offline with Piper (en_US-lessac-medium), band-limited and stored as 10 kHz mono PCM8. No speech service or model is needed to play.
+- radio.js contains three short English dispatches generated offline with Piper (en_US-lessac-medium), band-limited and stored as 10 kHz mono PCM8. No speech service or model is needed to play.
 - sons.js generates stereo PCM at 32 kHz, except the original RIFT startup (8 s) and takeoff (4 s) at 24 kHz. Takeoff interrupts startup immediately. Landing fades the takeoff out. Each entry in Sons.clips provides duration in seconds, a loop flag and render() returning two Float32Arrays.
 - mix.js caches decoded buffers per mixer. The game calls update with helicopter and jet positions each frame. The standalone flybys use variable propagation delay. Live jets track relative velocity and distance instead.
 - Music gain drops from 0.21 to 0.065 during effects. The compressor follows the master gain.

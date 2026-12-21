@@ -145,7 +145,12 @@ const Sons = (() => {
   });
   add('chuva','Chuva',4,(t,ear)=>{
     const x=t+ear*.43;
-    return .15*air(x,900)+.1*air(x,5800)+.085*(air(x,11900)-air(x,3400));
+    const bed=.12*air(x,900)+.09*air(x,5800)+.07*(air(x,11900)-air(x,3400));
+    // Scattered close impacts over a slower wash of rain.
+    const tick=x*37, n=Math.floor(tick), jitter=air(n/37,37);
+    const age=(tick-n-.35-.35*jitter)/37;
+    const hit=age>0 ? .38*jitter*jitter*decay(age,300)*air(x,8200) : 0;
+    return bed*(1+.14*sin(.5*t)+.08*sin(1.25*x))+hit;
   },true);
 
   crowd('salvo','Comemoração na base');
@@ -283,13 +288,27 @@ if(typeof transmissions!=='undefined'){
     const duration=(encoded.length*3/4-(encoded.endsWith('==')?2:encoded.endsWith('=')?1:0)+2000)/rate;
     Sons.clips['radio_'+id]={label:'Rádio · '+text,rate,duration,loop:false,render(){
       const pcm=atob(encoded), out=new Float32Array(pcm.length+2000);
+      // Narrow receiver passband and a resonant speaker after the limiter.
+      function band(hz,q){
+        const w=2*Math.PI*hz/rate, a=Math.sin(w)/(2*q);
+        const b=a/(1+a), c=2*Math.cos(w)/(1+a), d=(1-a)/(1+a);
+        let x1=0,x2=0,y1=0,y2=0;
+        return x=>{
+          const y=b*(x-x2)+c*y1-d*y2;
+          x2=x1;x1=x;y2=y1;y1=y;
+          return y;
+        };
+      }
+      const receiver=band(1390,.86), speaker=band(1550,.94), presence=band(1960,3);
       let seed=517;
       for(let i=0;i<out.length;i++){
         const sample=(pcm.charCodeAt(i-800)<<24)>>24;
         const hiss=(seed=seed*16807%2147483647)/1073741824-1;
         const burst=Math.exp(-i/260)+Math.exp(-Math.abs(out.length-900-i)/330);
         const env=Math.min(1,i/30,(out.length-i)/100);
-        out[i]=env*.87*Math.tanh(sample/89+hiss*(.022+.36*burst));
+        const limited=Math.tanh(receiver(sample/23)*1.9);
+        const signal=speaker(limited+hiss*(.082+.86*burst));
+        out[i]=env*.65*Math.tanh(signal+.75*presence(signal));
       }
       return [out,out];
     }};

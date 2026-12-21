@@ -1,6 +1,8 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const {clips,rate}=Function(fs.readFileSync(__dirname+'/radio.js','utf8')+fs.readFileSync(__dirname+'/sons.js','utf8')+';return Sons')();
+assert.deepEqual(Object.keys(clips).filter(id=>id.startsWith('radio_')).sort(),
+ ['radio_clear','radio_full','radio_jets']);
 function rms(track){return Math.sqrt(track.reduce((s,x)=>s+x*x,0)/track.length)}
 for(const [id,clip] of Object.entries(clips)){
  const [l,r]=clip.render();
