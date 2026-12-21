@@ -344,6 +344,7 @@ function resetHeli(atBase=true){
     landed: true,
     onboard: 0,
     fireCd: 0,
+    fall:null,pilot:null,
     damaged:false, repairTime:0, smokeCd:0,
     inv: atBase ? 1.8 : 2.6,
     alive: true,
@@ -396,22 +397,28 @@ function finishLaunch(){
   radio('clear',.38);
 }
 
-function drawPilot(){
-  const run=Math.max(0,Math.min(1,(launchTime-.16)/2.16));
-  const stepUp=smoothStep((launchTime-2.29)/.25);
-  const climb=smoothStep((launchTime-2.48)/.51);
+function drawPilot(p=null){
+  const run=p ? 0 : Math.max(0,Math.min(1,(launchTime-.16)/2.16));
+  const stepUp=p ? 0 : smoothStep((launchTime-2.29)/.25);
+  const climb=p ? 0 : smoothStep((launchTime-2.48)/.51);
   const x=BASE_X+126-116*run-5*stepUp-14*climb;
   // 26 px tall beside the 24 px evacuees. Keep the skid in world coordinates.
   const scale=.7;
   const phase=run*12*Math.PI;
-  const stride=Math.sin(phase);
+  const stride=p ? (p.landed ? .25 : .58+.18*Math.sin(p.age*5)) : Math.sin(phase);
   const bounce=1.6*stride*stride;
   ctx.save();
-  ctx.translate(x,shelfY);
-  ctx.fillStyle='#15192166';ctx.beginPath();ctx.ellipse(0,0,6,1.3,0,0,Math.PI*2);ctx.fill();
-  ctx.translate(0,-bounce*scale-2*stepUp-7*climb);
-  ctx.scale(scale,scale);
-  ctx.globalAlpha=smoothStep(launchTime/.21)*(1-smoothStep((launchTime-2.79)/.26));
+  if(p){
+    drawParachute(p);
+    ctx.translate(p.x,p.y);
+    ctx.scale(scale,scale);
+  }else{
+    ctx.translate(x,shelfY);
+    ctx.fillStyle='#15192166';ctx.beginPath();ctx.ellipse(0,0,6,1.3,0,0,Math.PI*2);ctx.fill();
+    ctx.translate(0,-bounce*scale-2*stepUp-7*climb);
+    ctx.scale(scale,scale);
+    ctx.globalAlpha=smoothStep(launchTime/.21)*(1-smoothStep((launchTime-2.79)/.26));
+  }
   ctx.lineCap='round';
   function line(color,w,x1,y1,x2,y2){
     ctx.strokeStyle=color;ctx.lineWidth=w;
@@ -438,11 +445,18 @@ function drawPilot(){
   line('#c5ac74',1.7,-4,-26,2,-18);
   line('#dac48a',1.6,3,-26,-3,-18);
   ctx.fillStyle='#ad9562';ctx.fillRect(-4,-17,3,3);
-  const elbow=4*stride+1-4*stepUp;
-  line('#394632',5,1,-25,elbow,-19);
-  line('#788456',3.7,1,-25,elbow,-19);
-  line('#677348',3.4,elbow,-19,-4+6*stride,-21-6*stepUp);
-  line('#242a27',3,-4+6*stride,-21-6*stepUp,-6+6*stride,-21-6*stepUp);
+  if(p && !p.landed){
+    for(const side of [-1,1]){
+      line('#788456',4,side*3,-25,side*8,-21);
+      line('#677348',3,side*8,-21,side*7,-30);
+    }
+  }else{
+    const elbow=4*stride+1-4*stepUp;
+    line('#394632',5,1,-25,elbow,-19);
+    line('#788456',3.7,1,-25,elbow,-19);
+    line('#677348',3.4,elbow,-19,-4+6*stride,-21-6*stepUp);
+    line('#242a27',3,-4+6*stride,-21-6*stepUp,-6+6*stride,-21-6*stepUp);
+  }
   ctx.fillStyle='#ebba57';ctx.fillRect(0,-25,3,1.6);
   // Helmet, visor, ear cup and boom microphone.
   ctx.fillStyle='#19292b';ctx.beginPath();ctx.arc(0,-32,5.2,0,Math.PI*2);ctx.fill();
@@ -592,8 +606,106 @@ function updateDamage(dt){
   }
 }
 
+// During a fighter strike the airframe is no longer controllable or targetable.
+// Defer the normal loss accounting until it actually hits the ground.
+function startFall(dir){
+  if(!heli.alive || heli.inv>0) return;
+  heli.alive=false;
+  heli.landed=false;
+  heli.damaged=true;
+  heli.face=heli.face || -dir;
+  heli.fall={age:0,dir};
+  heli.vx=dir*115+heli.vx*.12;
+  heli.vy=-38;
+  shake=8;
+  sound('impacto',.9);
+  spawnParts(heli.x,heli.y,17,'#ffe195',150,170,3,.42);
+}
+
+function advanceFall(dt){
+  const f=heli.fall;
+  f.age+=dt;
+  const t=f.age;
+  if(!heli.pilot && t>=.23){
+    heli.pilot={x:heli.x-12*f.dir,y:heli.y+9,vx:-185*f.dir,vy:-28,
+      age:0,open:0,landed:false,drift:-f.dir};
+  }
+  heli.vy+=240*dt;
+  heli.x=Math.max(40,Math.min(W_WORLD-40,heli.x+heli.vx*dt));
+  heli.y=Math.max(35,heli.y+heli.vy*dt);
+  heli.rotor+=dt*32*Math.exp(-t);
+  heli.view=.28*Math.sin(t*8);
+  const spin=smoothStep((t-.23)/.42);
+  heli.tilt+=f.dir*dt*(1.7*Math.cos(12*t)+spin*(reducedMotion.matches ? .9 : 7.5));
+  heli.smokeCd-=dt;
+  if(heli.smokeCd<=0){
+    heli.smokeCd=.02;
+    parts.push({x:heli.x,y:heli.y,vx:Math.random()*24-12,vy:-22,g:-8,r:6+Math.random()*4,c:'#34374487',life:.9,t:0,smoke:true});
+  }
+  const floor=terrainY(heli.x)-17;
+  if(heli.y>=floor){
+    heli.y=floor;
+    heli.fall=null;
+    explodeHeli();
+  }
+}
+
+function advancePilot(p,dt){
+  p.age+=dt;
+  if(p.landed){
+    p.open=Math.max(0,p.open-dt*3);
+    p.y=terrainY(p.x);
+    return;
+  }
+  p.open=smoothStep((p.age-.18)/.34);
+  // Opening the canopy trades horizontal momentum for a slow, swaying descent.
+  const terminal=Math.max(74,GROUND_Y/5);
+  p.vy+=dt*(360-p.open*360*p.vy/terminal);
+  p.vx+=(p.drift*19+9*Math.sin(3*p.age)-p.vx)*dt*(.8+3*p.open);
+  p.x=Math.max(16,Math.min(W_WORLD-16,p.x+p.vx*dt));
+  p.y+=p.vy*dt;
+  if(p.y>=terrainY(p.x)){
+    p.y=terrainY(p.x);
+    p.landed=true;
+  }
+}
+
+function drawParachute(p){
+  const k=p.open;
+  if(!k) return;
+  ctx.save();
+  ctx.translate(p.x,p.y-17);
+  ctx.rotate(p.landed ? 1.3*(1-k) : .16*Math.sin(p.age*3));
+  ctx.strokeStyle='#e5dfcdbf';ctx.lineWidth=.85;
+  ctx.beginPath();
+  for(let i=-3;i<=3;i++){
+    ctx.moveTo(Math.sign(i)*3,0);
+    ctx.lineTo(i*10*k,-35*k);
+  }
+  ctx.stroke();
+  ctx.translate(0,-35*k);
+  ctx.scale(k,Math.sqrt(k));
+  // Each panel has a bowed seam and a scalloped lower edge.
+  for(let i=-3;i<3;i++){
+    const a=i*10,b=a+10;
+    const edge=x=>-22*Math.sqrt(Math.max(0,1-x*x/900));
+    ctx.beginPath();ctx.moveTo(a,0);
+    ctx.quadraticCurveTo(a*.77,edge(a)*.68,a,edge(a));
+    ctx.quadraticCurveTo(a+5,edge(a+5)-2,b,edge(b));
+    ctx.quadraticCurveTo(b*.77,edge(b)*.68,b,0);
+    ctx.quadraticCurveTo(a+5,-5,a,0);
+    ctx.fillStyle=['#52604a','#909963','#d4ca92','#b8bc78','#838b55','#424f40'][i+3];
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 function damageHeli(hardCrash=false){
   if(!heli.alive || (!hardCrash && heli.inv > 0)) return;
+  explodeHeli();
+}
+
+function explodeHeli(){
   heli.alive = false;
   heli.respawn = 1.8;
   shake = 18;
@@ -887,7 +999,7 @@ function update(dt){
     return;
   }
   if(fireball){advanceFire(dt);return}
-  if(lifeEnd>0){
+  if(lifeEnd>0 && !heli.fall && (!heli.pilot || heli.pilot.landed)){
     lifeEnd-=dt;
     if(lifeEnd<=0){endGame(false);return}
   }
@@ -1043,9 +1155,11 @@ function update(dt){
     }
 
   } else {
-    if(lives > 0){
+    if(heli.fall) advanceFall(dt);
+    if(heli.pilot) advancePilot(heli.pilot,dt);
+    if(!heli.fall && lives > 0){
       heli.respawn -= dt;
-      if(heli.respawn <= 0){
+      if(heli.respawn <= 0 && (!heli.pilot || heli.pilot.landed)){
         resetHeli(true);
         if(!muted) mix?.transition('partida');
         syncHUD();
@@ -1054,7 +1168,7 @@ function update(dt){
   }
 
   // Smooth camera tracking
-  const lookAhead = heli.face * 110;
+  const lookAhead = heli.pilot ? (heli.pilot.x-heli.x)*.5 : heli.face * 110;
   const targetCam = Math.max(0, Math.min(W_WORLD - W, heli.x + lookAhead - W * 0.5));
   camX += (targetCam - camX) * Math.min(1, dt * 4.2);
 
@@ -1195,7 +1309,7 @@ function update(dt){
     if((jt.dir<0 && jt.x < -250) || (jt.dir>0 && jt.x>W_WORLD+250)) jets.splice(i,1);
     else if(heli.alive && Math.abs(jt.x - heli.x) < 42 && Math.abs(jt.y - heli.y) < 22){
       jets.splice(i,1);
-      damageHeli();
+      startFall(jt.dir);
     }
   }
 
@@ -1325,7 +1439,7 @@ function update(dt){
   updateParticles(dt);
 
   // Check completion
-  if(saved + lost >= TOTAL_HOSTAGES && heli.onboard === 0 && !hostages.some(h=>h.state==='toBase')){
+  if(!heli.fall && (!heli.pilot || heli.pilot.landed) && saved + lost >= TOTAL_HOSTAGES && heli.onboard === 0 && !hostages.some(h=>h.state==='toBase')){
     endGame(true);
   }
 }
@@ -1747,7 +1861,8 @@ function draw(){
   // Air Mines
   for(const m of mines) drawMine(m);
   // Helicopter
-  if(heli.alive) drawHeli();
+  if(heli.alive || heli.fall) drawHeli();
+  if(heli.pilot) drawPilot(heli.pilot);
   if(heli.launching) drawPilot();
 
   // Player bullets
@@ -2600,14 +2715,16 @@ function drawHeli(){
     ctx.fillStyle = 'rgba(255,255,255,.5)';
     ctx.beginPath(); ctx.ellipse(14, -4, 6, 2.6, 0.3, 0, Math.PI*2); ctx.fill();
     ctx.restore();
-    if(state!=='title' && !h.launching){
+    if(state!=='title' && !h.launching && !h.pilot){
       ctx.fillStyle='#233949';ctx.beginPath();ctx.arc(12,-3,3.5,0,Math.PI*2);ctx.fill();
       ctx.fillStyle='#e5e8db';ctx.fillRect(10,-6,5,2);
     }
     // Chin cannon + subtle aim chevron matching shot vector
     ctx.fillStyle = '#1e293b'; ctx.fillRect(20, 7, 10, 4);
-    ctx.fillStyle = 'rgba(253,224,71,.7)';
-    ctx.beginPath(); ctx.moveTo(42, 9); ctx.lineTo(35, 5.5); ctx.lineTo(35, 12.5); ctx.closePath(); ctx.fill();
+    if(!h.fall){
+      ctx.fillStyle = 'rgba(253,224,71,.7)';
+      ctx.beginPath(); ctx.moveTo(42, 9); ctx.lineTo(35, 5.5); ctx.lineTo(35, 12.5); ctx.closePath(); ctx.fill();
+    }
   }
   if(h.damaged){
     const x=h.face===0 ? 0 : -12;

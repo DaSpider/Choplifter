@@ -88,6 +88,7 @@ const assert=require('node:assert/strict');
       for(let i=0;i<135;i++)step();
       expect(saved===10,'rescue from far apron');
       heli.landed=false;
+      tanks=[];eBullets=[]; // Isolate the raid from tanks spawned during unloading.
       const jet=createJet(1,1800,2500);
       jets=[jet];heli.x=2500;heli.y=100;
       step();
@@ -181,6 +182,31 @@ const assert=require('node:assert/strict');
       expect(!heli.damaged && lives===2,'base repair');
       shoot();shoot();
       expect(!heli.alive && lives===1,'two consecutive hits after repair');
+      for(const dir of [1,-1]){
+        startGame();finishLaunch();tanks=[];jetTimer=60;
+        const jet=createJet(dir,2500,dir===1 ? 3300 : 2500);
+        jets.push(jet);
+        camX=2500-W/2;
+        Object.assign(heli,{x:2500,y:jet.y,landed:false,inv:0,onboard:2});
+        step();
+        expect(heli.fall && !heli.alive && lives===3 && !lost,'jet collision starts descent');
+        togglePause();step();togglePause();
+        expect(!heli.fall.age,'pause freezes fall');
+        advance(15);draw();
+        expect(heli.pilot && !heli.pilot.open && heli.fall,'jump before canopy');
+        advance(25);draw();
+        expect(heli.pilot.open===1 && (heli.x-heli.pilot.x)*dir>60,'canopy separates from wreck');
+        const pilot=heli.pilot;
+        for(let i=0;i<180 && heli.fall;i++)step();
+        draw();
+        expect(!heli.fall && !heli.alive && lives===2 && lost===2,'loss at ground impact');
+        advance(300);
+        expect(pilot.landed && heli.alive && !heli.pilot && lives===2 && lost===2,'safe landing and single respawn');
+      }
+      startGame();finishLaunch();lives=1;
+      Object.assign(heli,{inv:0,x:2100,y:85,landed:false});
+      startFall(-1);advance(300);
+      expect(state==='end' && !lives && heli.pilot.landed,'last aircraft loss');
       for(const tankX of FUEL_CENTERS){
         startGame();finishLaunch();
         Object.assign(heli,{x:tankX,y:shelfY-135,face:0,landed:false});
