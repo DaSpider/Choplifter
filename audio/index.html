@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Resgate aéreo · Sala de som</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:6vh 5vw 4vh;max-width:1080px;background:#0e1a21;color:#f1f5ec;font:16px system-ui}
+header,nav,footer{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid #435257;padding-bottom:18px}
+small,output,header{font:600 13px monospace;letter-spacing:.08em;color:#9fb8bf}
+a{color:#86e9ce}
+h1{font-size:clamp(32px,6vw,58px);letter-spacing:-.05em;margin:.55em 0 .12em}
+p{color:#b4c7cb;margin:0 0 24px;line-height:1.6}
+button{cursor:pointer;color:inherit;border:1px solid #3c525d;background:#192c36;border-radius:8px;padding:14px;font:600 15px system-ui;text-align:left}
+button:hover,button[aria-pressed=true]{background:#274a50;border-color:#82efcf}
+button:first-letter{color:#94e8ce}
+#demo,#demo:first-letter{background:#95edd0;color:#10222c;border:0}
+input{accent-color:#86e9ce}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin:24px 0}
+small{display:block;margin-top:9px;font-size:11px}
+footer{border-top:1px solid #435257;padding-top:18px}
+progress{flex:1;min-width:80px;height:6px;accent-color:#86e9ce}
+</style>
+<header>RESGATE AÉREO &nbsp; / &nbsp; ESTÉREO <a href="../Choplifter Online - Revamped.html">Jogar Revamped ↗</a></header>
+<h1>Sala de som</h1>
+<p>Use fones para acompanhar a passagem. Na missão, ligue e desligue a trilha durante o voo.</p>
+<nav><button id="demo">▶ Missão · 18 s</button><button id="stop">■ Parar</button>
+<label><input type="checkbox" id="music"> Trilha na missão</label></nav>
+<main></main>
+<footer><output>Pronto</output><progress value="0" max="1"></progress></footer>
+<script src="radio.js"></script>
+<script src="sons.js"></script>
+<script src="mix.js"></script>
+<script>
+const $=selector=>document.querySelector(selector);
+let ctx, mix, source, frame, selected;
+function stop(){
+  cancelAnimationFrame(frame);
+  if(source){source.stop();source=null}
+  if(mix){mix.dispose();mix=null}
+  if(selected) selected.setAttribute('aria-pressed','false');
+  $('output').textContent='Pronto';
+  $('progress').value=0;
+}
+function start(button){
+  stop();
+  ctx??=new AudioContext();
+  ctx.resume();
+  selected=button;
+  button.setAttribute('aria-pressed','true');
+}
+function run(duration,loop,update){
+  const origin=ctx.currentTime;
+  function tick(){
+    const t=ctx.currentTime-origin;
+    if(!loop && t>=duration){stop();return}
+    $('progress').value=(t%duration)/duration;
+    update(t);
+    frame=requestAnimationFrame(tick);
+  }
+  tick();
+}
+$('#stop').onclick=stop;
+$('#music').onchange=()=>mix?.score($('#music').checked);
+$('#demo').onclick=()=>{
+  start($('#demo'));
+  mix=createMix(ctx);
+  mix.score($('#music').checked);
+  const plane={vx:370,y:90};
+  const cues=[[3,'tiro'],[3.12,'tiro'],[3.24,'tiro'],[3.43,'impacto',.54],[3.6,'brecha',.56],[3.6,'livres',.56],[4.14,'radio_open'],
+    [5,'canhao',-.7],[5.5,'alerta',-.2],[6,'tiro'],[6.12,'tiro'],[6.4,'explosao',-.4],
+    [11.6,'pouso'],[12.2,'embarque'],[12.6,'embarque'],[13,'embarque'],[15.9,'salvo']];
+  mix.transition('partida');
+  let lifted=false;
+  run(18,false,t=>{
+    if(!lifted && t>=1){lifted=true;mix.transition('decolagem')}
+    while(cues.length && t>=cues[0][0]){
+      const [,id,pan]=cues.shift();
+      mix.play(id,id.startsWith('radio_') ? .43 : id==='alerta' ? .29 : ['livres','salvo'].includes(id) ? .42 : .68,pan);
+    }
+    plane.x=(t-8.7)*plane.vx;
+    mix.update(true,{x:0,y:230,vx:0,vy:t<2?-130:0,alive:true,landed:t<1||t>=11.6},[plane],1000);
+    $('output').textContent=t<3?'Decolagem':t<7?'Combate':t<11?'Jato rasante':t<15?'Pouso e embarque':'Resgate';
+  });
+};
+for(const id of ['partida','decolagem','passagem','jato','sirene','alerta','rotor','tiro','impacto','canhao','explosao','brecha','livres','trovao','chuva','radio_open','radio_jets','radio_full','radio_home','radio_clear','radio_move','giro','pouso','embarque','salvo','perda','trilha']){
+  const clip=Sons.clips[id], button=document.createElement('button');
+  button.textContent='▶  '+clip.label;
+  const meta=document.createElement('small');
+  meta.textContent=Number(clip.duration.toFixed(2))+' s'+(clip.loop?' · LOOP':'');
+  button.append(meta);
+  button.id=id;
+  $('main').append(button);
+  button.onclick=()=>{
+    start(button);
+    const data=clip.render(), b=ctx.createBuffer(2,data[0].length,clip.rate || Sons.rate);
+    data.forEach((track,i)=>b.copyToChannel(track,i));
+    source=ctx.createBufferSource();
+    source.buffer=b;
+    source.loop=clip.loop;
+    const gain=ctx.createGain();
+    gain.gain.value=['sirene','alerta'].includes(id) ? .38 : .7;
+    if(!clip.loop) gain.gain.setTargetAtTime(0,ctx.currentTime+clip.duration-.04,.008);
+    source.connect(gain).connect(ctx.destination);
+    source.start();
+    $('output').textContent=clip.label;
+    run(clip.duration,clip.loop,()=>{});
+  };
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+</script>
+</html>

@@ -1,0 +1,166 @@
+const shared=require('os').homedir()+'/.local/share/pesado/playwright/node_modules/playwright-core';
+const {chromium}=require(require('node:fs').existsSync(shared) ? shared : 'playwright');
+const fs=require('node:fs');
+const assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({args:['--no-sandbox']});
+ try{
+  const p=await browser.newPage({viewport:{width:1280,height:680}});
+  const errors=[];
+  p.on('pageerror',e=>errors.push(e.message));
+  const html=fs.readFileSync(__dirname+'/Choplifter Online - Revamped.html','utf8')
+    .replace(/<script src="audio.*?<\/script>/g,'')
+    .replace('window.onload = ()=>{',`
+    window.requestAnimationFrame=()=>1;
+    window.check=()=>{
+      startGame();
+      const expect=(value,label)=>{if(!value)throw Error(label)};
+      const step=()=>update(.02);
+      const stopped=heli.rotor;
+      for(let i=0;i<120;i++)step();
+      expect(heli.launching && heli.rotor===stopped,'pilot before rotor');
+      finishLaunch();
+      togglePause();step();
+      expect(missionTime===0,'pause freezes sunset');
+      togglePause();
+      for(const t of [0,35,65,96]){
+        missionTime=t;draw();
+      }
+      expect(heli.landed && heli.y===shelfY-22 && shelfY<GROUND_Y,'start');
+      tanks=[];heli.inv=30;
+      Object.assign(heli,{landed:false,x:slopeStart-32,y:GROUND_Y-23,vy:100});
+      step();
+      expect(heli.landed && heli.y===GROUND_Y-22,'valley landing');
+      Object.assign(heli,{landed:false,vx:260,vy:0,y:GROUND_Y-24});
+      keys.add('ArrowRight');
+      for(let i=0;i<4;i++)step();
+      expect(heli.x<slopeStart+20 && heli.y>shelfY-22,'slope blocks low flight');
+      keys.add('ArrowUp');
+      for(let i=0;i<16;i++)step();
+      expect(!heli.landed,'departure');
+      for(let i=0;i<48;i++)step();
+      expect(heli.x>BORDER_X && heli.y<shelfY-22,'climb');
+      keys.clear();
+      Object.assign(heli,{x:BASE_X,y:shelfY-23,vx:0,vy:100,onboard:1});
+      step();
+      expect(heli.landed && !heli.onboard && hostages[0].y===shelfY,'unload');
+      for(const list of [bullets,eBullets])list.push({x:BORDER_X-2,y:shelfY+16,vx:200,vy:0,g:0,life:1});
+      step();
+      expect(!bullets.length && !eBullets.length,'rock intercept');
+      for(let i=0;i<70;i++)step();
+      expect(saved===1,'rescue');
+      camX=BORDER_X-W*.56;
+      Object.assign(heli,{x:BORDER_X-220,y:shelfY-84,landed:false,inv:0,view:-.12,tilt:-.14});
+      draw();
+      const calls=[];
+      mix={play:id=>calls.push(id)};
+      for(const dir of [-1,1]){
+        const testJet=createJet(dir,2000-dir*850,2000);
+        let down=false,up=false,bank=false;
+        for(let i=0;i<400;i++){
+          testJet.x+=testJet.vx*.02;
+          time+=.02;
+          flyJet(testJet,.02);
+          down ||= testJet.vy>15;
+          up ||= testJet.vy< -15;
+          bank ||= Math.abs(testJet.bank)>.6;
+          expect(testJet.vx*dir>0 && testJet.y<GROUND_Y-100,'safe jet path');
+          expect(testJet.trail.length<=22,'bounded trails');
+        }
+        expect(down && up && bank,'dive, bank and pull-up');
+      }
+      heli.onboard=MAX_BOARD;heli.x=BASE_X;heli.y=shelfY-22;heli.landed=true;
+      for(let i=0;i<260;i++) step();
+      expect(saved===9 && calls.filter(id=>id==='salvo').length===1,'one cheer for 8 rescues');
+      heli.x=BASE_X+350;heli.onboard=1;
+      step();
+      expect(hostages.length===1 && hostages[0].x<heli.x+18,'walk left to reception');
+      for(let i=0;i<135;i++)step();
+      expect(saved===10,'rescue from far apron');
+      heli.landed=false;
+      const jet=createJet(1,1800,2500);
+      jets=[jet];heli.x=2500;heli.y=100;
+      step();
+      expect(!jet.warned,'no warning for empty ground');
+      hostages=[{x:2500,y:GROUND_Y,state:'free',delay:0,wave:0,waitT:2,spd:60,dir:1}];
+      step();step();
+      expect(hostages[0].crouched && jet.warned && calls.filter(id=>id==='alerta').length===1,'one warning and take cover');
+      eBullets.push({x:2518,y:GROUND_Y,vx:0,vy:0,g:0,life:1});
+      step();
+      expect(hostages.length===1,'sheltered from splash');
+      Object.assign(heli,{y:GROUND_Y-22,landed:true});
+      step();
+      expect(heli.onboard===1 && !hostages.length,'pickup during alarm');
+      mix=null;
+      jets=[]; tanks=[]; jetTimer=60; raidUntil=0;
+      const advance=n=>{for(let i=0;i<n;i++)step()};
+      const hover=gap=>Object.assign(heli,{inv:0,landed:false,x:2800,y:GROUND_Y-22-gap,vx:0,vy:0});
+      const person=dx=>({x:2800+dx,y:GROUND_Y,state:'free',delay:0,wave:0,waitT:10,spd:0,dir:1,shirt:'#34d399'});
+      hostages=[person(22),person(0),person(-36)];
+      hover(120);
+      step();
+      expect(!heli.ladder.target,'too high');
+      hover(75);
+      heli.vx=160;
+      step();
+      expect(!heli.ladder.target,'too fast');
+      hover(75);
+      advance(60);
+      expect(hostages.filter(h=>h.state==='climbing').length===1 && heli.onboard===1,'one climber');
+      expect(heli.ladder.target===hostages[1] && hostages[1].y<GROUND_Y,'nearest climbs first');
+      camX=heli.x-W/2;draw();
+      keys.add('ArrowRight');advance(10);keys.clear();
+      expect(!heli.ladder.target && heli.onboard===1,'interrupt');
+      hover(150);advance(32);
+      expect(hostages.every(h=>h.state==='free') && lost===0,'safe return');
+      hover(65);advance(95);
+      expect(heli.onboard===2 && hostages.length===2,'single pickup');
+      heli.onboard=MAX_BOARD;advance(40);
+      expect(!heli.ladder.target && heli.ladder.length===0 && hostages.length===2,'full cabin');
+      heli.onboard=0;hover(0);advance(20);
+      expect(heli.landed && heli.onboard===2 && !hostages.length,'group landing');
+      startGame();finishLaunch();tanks=[];jetTimer=60;
+      expect(MAX_BOARD===8 && TOTAL_HOSTAGES===32,'mission size');
+      breachBarrack(barracks[0]);
+      expect(hostages.length===8,'compound size');
+      heli.onboard=7;
+      Object.assign(heli,{x:barracks[0].x,y:GROUND_Y-22,landed:true});
+      advance(100);
+      expect(heli.onboard===8 && $('boardLabel').textContent==='FULL','boarding limit');
+      expect(hostages.length===7 && hostages.every(h=>h.sheltered),'cover');
+      keys.add('ArrowUp');step();
+      const loaded=heli.vy;
+      heli.onboard=0;heli.landed=true;step();keys.clear();
+      expect(loaded>heli.vy,'load affects departure');
+      Object.assign(heli,{landed:true,y:GROUND_Y-22});
+      advance(35);
+      expect(heli.onboard===7 && !hostages.length && $('boardLabel').textContent==='BOARD','return for group');
+      saved=32;heli.onboard=0;step();
+      expect(state==='end' && $('endGrade').textContent==='S','complete at 32');
+      for(const tankX of FUEL_CENTERS){
+        startGame();finishLaunch();
+        Object.assign(heli,{x:tankX,y:shelfY-135,face:0,landed:false});
+        bullets.push({x:tankX,y:shelfY-110,vx:840,vy:0,life:1});
+        eBullets.push({x:tankX,y:shelfY-66,vx:0,vy:0,g:0,life:1});
+        advance(5);
+        expect(!fireball && lives===3,'high pass and enemy fire');
+        fireHeli();advance(4);
+        expect(fireball && lives===0 && !heli.alive,'player fuel hit');
+        advance(35);draw();
+        expect(fireball.next>1,'chain reaction');
+        advance(95);
+        expect(state==='end' && $('endSub').textContent.includes('FUEL'),'fuel game over');
+      }
+      startGame();
+      expect(!fireball && lives===3 && heli.launching,'clean restart');
+    };
+    window.onload = ()=>{`);
+  await p.setContent(html);
+  await p.evaluate(()=>check());
+  if(process.env.PREVIEW)await p.screenshot({path:'ladder.png'});
+  await p.setViewportSize({width:740,height:360});
+  await p.evaluate(()=>{window.dispatchEvent(new Event('resize'));check()});
+  assert.deepEqual(errors,[]);
+  console.log('Valley landing, cliff, climb, projectiles, rescue, raid warning and ladder OK');
+ }finally{await browser.close()}
+})();

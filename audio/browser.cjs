@@ -1,0 +1,56 @@
+const shared=require('os').homedir()+'/.local/share/pesado/playwright/node_modules/playwright-core';
+const {chromium}=require(require('node:fs').existsSync(shared) ? shared : 'playwright');
+const assert=require('node:assert/strict');
+const {pathToFileURL}=require('node:url');
+(async()=>{
+ const browser=await chromium.launch({args:['--no-sandbox']});
+ try{
+   const page=await browser.newPage();
+   const errors=[];
+   page.on('pageerror',e=>{console.error(e.message);errors.push(e.message)});
+   page.setDefaultTimeout(5000);
+   await page.goto(pathToFileURL(__dirname+'/index.html').href);
+   await page.click('#radio_open');
+   await page.waitForFunction(()=>source.buffer.sampleRate===10000);
+   await page.click('#passagem');
+   await page.waitForFunction(()=>source.buffer.numberOfChannels===2 && ctx.currentTime>.15);
+   await page.click('#demo');
+   await page.check('#music');
+   await page.waitForFunction(()=>document.querySelector('output').textContent==='Resgate',null,{timeout:22000});
+   await page.click('#stop');
+   await page.addInitScript(()=>{
+     window.starts=[];
+     const start=AudioBufferSourceNode.prototype.start;
+     AudioBufferSourceNode.prototype.start=function(...args){
+       window.starts.push([this.buffer.sampleRate,this.buffer.duration]);
+       return start.apply(this,args);
+     };
+   });
+   await page.click('a');
+   await page.click('#bStart');
+   assert(await page.evaluate(()=>starts.some(([hz,d])=>hz===32000 && d===3)));
+   assert(!await page.evaluate(()=>starts.some(([hz])=>hz===24000)));
+   await page.waitForFunction(()=>starts.some(([hz])=>hz===24000));
+   const n=await page.evaluate(()=>starts.length);
+   await page.keyboard.press('h');
+   await page.keyboard.press('h');
+   assert.deepEqual(await page.evaluate(i=>starts.slice(i),n),[[32000,4]]);
+   await page.keyboard.down('ArrowUp');
+   await page.keyboard.down('s');
+   await page.waitForTimeout(900);
+   assert.deepEqual(await page.evaluate(()=>starts.filter(([hz])=>hz===24000)),[[24000,8],[24000,4]]);
+   assert(await page.evaluate(()=>starts.some(([hz])=>hz===10000)));
+   await page.keyboard.up('ArrowUp');
+   await page.keyboard.up('s');
+   await page.click('#bMusic');
+   await page.keyboard.press('p');
+   assert.equal(await page.textContent('#bPause'),'RESUME');
+   await page.click('#bMute');
+   assert.equal(await page.textContent('#bMute'),'AUDIO OFF');
+   await page.click('#bPause');
+   await page.click('#bMute');
+   await page.waitForTimeout(500);
+   assert.deepEqual(errors,[]);
+   console.log('Missão, jogo, trilha, pausa e mute OK');
+ }finally{await browser.close()}
+})();
