@@ -155,7 +155,17 @@ const assert=require('node:assert/strict');
       shoot();
       expect(!heli.damaged,'launch protection');
       Object.assign(heli,{x:2500,y:GROUND_Y-22,inv:0,onboard:2});
-      shoot();advance(105);draw();
+      shoot();advance(105);
+      const alerts=[];
+      const fill=ctx.fillText;
+      ctx.fillText=function(label,x,y,...rest){
+        if(label.includes('RETURN TO BASE')) alerts.push([label,x,y]);
+        fill.call(this,label,x,y,...rest);
+      };
+      draw();raidUntil=time+4;draw();raidUntil=0;
+      ctx.fillText=fill;
+      expect(alerts.length===2 && alerts.every(([,x,y])=>x===W/2 && y===H-76),'fixed return alert');
+      expect(alerts[1][0].includes('AIR RAID'),'simultaneous raid and damage');
       expect(heli.alive && heli.damaged && heli.onboard===2 && lives===3 && !lost,'first hit in valley');
       expect(parts.some(p=>p.smoke),'damage smoke');
       shoot();
