@@ -178,7 +178,7 @@ function updateRadio(){
   if(missionTime-call.at>2.45) call=null;
 }
 function updateAudio(){
-  mix?.update(state==='play' && !muted && !document.hidden,heli,jets,W);
+  mix?.update(state==='play' && !muted && !document.hidden,heli,jets,W,rain);
 }
 document.addEventListener('visibilitychange',updateAudio);
 $('bMusic').addEventListener('click',()=>{
@@ -351,6 +351,7 @@ function resetHeli(atBase=true){
 
 function initWorld(){
   fireball=null; lifeEnd=0;
+  rain=0;strike=null;
   call=null; lastCall=-10;
   missionTime=0; raidUntil=0; testUntil=0;
   saved = 0; lost = 0; score = 0; lives = 3; kills = 0;
@@ -858,6 +859,7 @@ function update(dt){
   }
   missionTime+=dt;
   updateRadio();
+  updateWeather(dt);
 
   // A brief opposite input backs up. A manual turn wins until the arrow is released.
   const direction = Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft'));
@@ -1355,6 +1357,191 @@ function deepNight(){
   return smoothStep((missionTime-90)/60);
 }
 
+// The beam follows the terrain at its far end, including the ramp to the base.
+function beam(x,y,tx,spread,intensity,tint){
+  const ty=terrainY(tx);
+  if(ty-y<12 || intensity<=0) return;
+  ctx.save();
+  ctx.globalAlpha=intensity;
+  const light=ctx.createLinearGradient(x,y,tx,ty);
+  light.addColorStop(0,tint+'ab');
+  light.addColorStop(.2,tint+'56');
+  light.addColorStop(1,tint+'17');
+  ctx.fillStyle=light;
+  ctx.beginPath();ctx.moveTo(x-3,y);
+  for(let i=-8;i<=8;i++){
+    const px=tx+spread*i/8;
+    ctx.lineTo(px,terrainY(px)+4);
+  }
+  ctx.lineTo(x+3,y);ctx.fill();
+  ctx.translate(tx,ty);
+  ctx.rotate(Math.atan2(terrainY(tx+spread)-terrainY(tx-spread),2*spread));
+  ctx.scale(1,.24);
+  glow(0,0,spread*1.25,tint+'bc');
+  ctx.restore();
+}
+
+function drawSearchlights(night){
+  if(night<.02) return;
+  // Watchtower and a smaller perimeter light at the far end of the base.
+  for(const [x,y,phase] of [[BORDER_X+16,shelfY-88,0],[W_WORLD-35,shelfY-72,2]]){
+    if(x<camX-270 || x>camX+W+270) continue;
+    const tx=x-112+128*Math.sin(missionTime*.72+phase);
+    if(phase){
+      ctx.fillStyle='#435763';ctx.fillRect(x-2,y,4,72);
+    }
+    beam(x,y,tx,39,night*.84,'#acd7ff');
+    ctx.save();ctx.translate(x,y);
+    ctx.rotate(Math.atan2(terrainY(tx)-y,tx-x));
+    ctx.fillStyle='#64768a';ctx.fillRect(-8,-5,14,10);
+    ctx.fillStyle='#d5f5ff';ctx.fillRect(5,-5,3,10);
+    ctx.globalAlpha=night;glow(7,0,19,'#d3e9ffba');
+    ctx.restore();
+  }
+  if(!heli.alive || heli.landed || heli.launching) return;
+  const h=heli;
+  const x=h.x+14*h.face*Math.cos(h.tilt)-9*Math.sin(h.tilt);
+  const y=h.y+14*h.face*Math.sin(h.tilt)+9*Math.cos(h.tilt);
+  const clearance=terrainY(x)-y;
+  const travel=Math.min(195,clearance*.64);
+  const aim=h.ladder.target ? h.x : x+travel*(.68*h.face+.24*Math.sin(missionTime*1.8));
+  const width=Math.min(96,20+clearance*.18);
+  beam(x,y,aim,width,night,'#fff3bd');
+  for(const h of hostages){
+    if(h.delay<=0 && Math.abs(h.x-aim)<width && h.state==='free'){
+      ctx.save();ctx.globalAlpha=night;
+      glow(h.x,h.y-12,22,'#ffe89e66');
+      ctx.restore();
+    }
+  }
+}
+
+function drawNavLights(h){
+  if(state==='title' || h.launching) return;
+  const strobe=!reducedMotion.matches && missionTime%1.46<.105;
+  function lamp(x,y,color){
+    glow(x,y,9,color+'aa');
+    ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,2,0,2*Math.PI);ctx.fill();
+    ctx.fillStyle='#ffffff';ctx.fillRect(x-.7,y-.7,1.4,1.4);
+  }
+  if(h.face===0){
+    lamp(17,3,'#ff3944');lamp(-17,3,'#3eff95');
+    if(strobe) lamp(0,-13,'#ffffff');
+  }else{
+    lamp(-12,5,h.face<0?'#ff3944':'#3eff95');
+    if(strobe) lamp(-48,-17,'#ffffff');
+  }
+}
+
+// Render the skyline and its lit windows once per viewport size.
+let city;
+function buildCity(){
+  const layers=[0,1].map(()=>{
+    const c=document.createElement('canvas');
+    c.width=Math.ceil(W+W_WORLD*.33+90);
+    c.height=Math.ceil(GROUND_Y*.345);
+    return c;
+  });
+  const [blocks,lights]=layers.map(c=>c.getContext('2d'));
+  const height=layers[0].height;
+  let seed=1771;
+  const random=()=> (seed=seed*16807%2147483647)/2147483647;
+  for(let x=0;x<layers[0].width;){
+    const w=9+Math.floor(random()*18);
+    const cluster=Math.max(0,Math.cos(x*.008-1.8));
+    const top=Math.round(height*(.79-(.18+.48*cluster)*random()));
+    blocks.fillStyle=random()>.5?'#694e61':'#765363';
+    blocks.fillRect(x,top,w,height-top);
+    blocks.fillStyle='#493d55';blocks.fillRect(x,top,w*.28,height-top);
+    if(top<height*.42){
+      blocks.fillRect(x+3,top-5,w-6,5);blocks.fillRect(x+6,top-17,1,13);
+      lights.fillStyle='#ff7657';lights.fillRect(x+6,top-17,2,2);
+    }
+    for(let y=top+5;y<height;y+=6){
+      for(let u=x+3;u<x+w-2;u+=5){
+        if(random()<.63) continue;
+        lights.fillStyle=random()>.3?'#ffd498':'#a6e2ff';lights.fillRect(u,y,2,2);
+      }
+    }
+    x+=w+Math.floor(random()*7);
+  }
+  return layers;
+}
+
+function drawCity(night){
+  const x=-camX*.33-32,y=GROUND_Y-city[0].height;
+  ctx.save();
+  ctx.globalAlpha=.67;
+  ctx.drawImage(city[0],x,y);
+  ctx.globalAlpha=night;
+  ctx.drawImage(city[1],x,y);
+  ctx.restore();
+}
+
+// Weather follows game time. Pausing also holds the delay between flash and thunder.
+const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
+let rain=0, strike=null;
+function updateWeather(dt){
+  const phase=(missionTime+50)%110;
+  rain=smoothStep((phase-98)/7)+1-smoothStep((phase-12)/7);
+  for(const mark of [104,4,11]){
+    if(phase>=mark && phase-dt<mark){
+      const x=.16+Math.random()*.68;
+      const points=[[x,0]];
+      for(let i=1;i<=23;i++){
+        points.push([points[i-1][0]+(Math.random()-.49)*.055,i*.037]);
+      }
+      strike={points,at:missionTime,delay:.78+Math.random()*1.26,heard:false};
+    }
+  }
+  if(strike && !strike.heard && missionTime-strike.at>=strike.delay){
+    sound('trovao',.54,camX+strike.points[0][0]*W);
+    strike.heard=true;
+  }
+}
+function drawStormSky(){
+  if(!rain) return;
+  ctx.save();
+  const dark=ctx.createLinearGradient(0,0,0,GROUND_Y);
+  dark.addColorStop(0,'#091024ce');dark.addColorStop(1,'#35456220');
+  ctx.globalAlpha=rain;ctx.fillStyle=dark;ctx.fillRect(-20,-20,W+40,GROUND_Y+30);
+  if(strike && !reducedMotion.matches){
+    const age=missionTime-strike.at;
+    if(age<.42){
+      ctx.globalAlpha=.24*Math.exp(-age*8);
+      ctx.fillStyle='#c6d9ff';ctx.fillRect(-20,-20,W+40,GROUND_Y+30);
+      ctx.globalAlpha=Math.exp(-age*7);
+      ctx.strokeStyle='#d9ecff';ctx.lineWidth=1.8;ctx.shadowColor='#92b8ff';ctx.shadowBlur=12;
+      ctx.beginPath();
+      for(const [x,y] of strike.points) ctx.lineTo(x*W,y*GROUND_Y);
+      ctx.stroke();
+      ctx.lineWidth=.8;
+      for(const i of [5,11,16]){
+        const [x,y]=strike.points[i];
+        ctx.beginPath();ctx.moveTo(x*W,y*GROUND_Y);
+        ctx.lineTo(x*W+23,y*GROUND_Y+17);ctx.lineTo(x*W+16,y*GROUND_Y+28);
+        ctx.lineTo(x*W+45,y*GROUND_Y+56);ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
+}
+function drawRain(){
+  if(!rain) return;
+  ctx.save();
+  ctx.globalAlpha=rain*(reducedMotion.matches?.08:.27);
+  ctx.strokeStyle='#b7d4ea';ctx.lineWidth=1;
+  ctx.beginPath();
+  for(let i=0;i<Math.min(350,W*H/3500);i++){
+    const speed=420+(i*47)%310;
+    const x=(i*237.6+missionTime*speed*.27+camX*.35)%(W+80);
+    const y=(i*123.4+missionTime*speed)%(H+32);
+    ctx.moveTo(W+40-x,y-22);ctx.lineTo(W+40-x-speed*.005,y-22+speed*.019);
+  }
+  ctx.stroke();ctx.restore();
+}
+
+
 function drawSky(){
   const sunset=smoothStep(missionTime/67);
   const night=smoothStep((missionTime-27)/63);
@@ -1427,6 +1614,21 @@ function drawMoonlight(night){
     ctx.fillRect(camX-20,0,W+40,H+20);
     ctx.globalAlpha=night;
   }
+  // Relight the upper windows above the nearest ridge. Crop out foreground roofs.
+  const top=GROUND_Y-city[1].height;
+  const bottom=GROUND_Y-Math.max(52,GROUND_Y*.158);
+  if(bottom>top){
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(camX-20,top,W+40,bottom-top);ctx.clip();
+    ctx.beginPath();ctx.rect(camX-20,top,W+40,bottom-top);
+    for(const x of BARRACK_XS) ctx.rect(x-70,GROUND_Y-115,140,115);
+    ctx.rect(BORDER_X,shelfY-158,W_WORLD-BORDER_X,158);
+    ctx.clip('evenodd');
+    ctx.globalAlpha=night*.61;
+    ctx.drawImage(city[1],camX*.67-32,top);
+    ctx.restore();
+  }
   if(camX+W>BORDER_X-60){
     for(const x of [BASE_X-100,BASE_X-50,BASE_X,BASE_X+50,BASE_X+100]){
       glow(x,shelfY-4,20,'#5dfff2a6');
@@ -1482,7 +1684,10 @@ function draw(){
   }
 
   ctx.globalAlpha=1;
-  for(const {strip,speed,floor} of ranges){
+  drawStormSky();
+  for(const layer of ranges){
+    if(layer===ranges.at(-1)) drawCity(night);
+    const {strip,speed,floor}=layer;
     ctx.drawImage(strip,-30-camX*speed,GROUND_Y-floor);
   }
 
@@ -1515,6 +1720,7 @@ function draw(){
     ctx.globalAlpha=1;
   }
   drawFlag(1-.43*night);
+  drawSearchlights(night);
   drawLadder();
   for(const h of hostages) if(h.state!=='climbing') drawHostage(h);
   if(heli.ladder.target?.state==='climbing') drawHostage(heli.ladder.target);
@@ -1564,6 +1770,7 @@ function draw(){
   ctx.restore(); // end world space
   ctx.restore(); // launch camera
 
+  drawRain();
   if(call?.started && !fireball && state==='play'){
     ctx.save();
     ctx.font='600 12px system-ui';ctx.textAlign='center';
@@ -2372,6 +2579,7 @@ function drawHeli(){
     ctx.fillStyle = 'rgba(253,224,71,.7)';
     ctx.beginPath(); ctx.moveTo(42, 9); ctx.lineTo(35, 5.5); ctx.lineTo(35, 12.5); ctx.closePath(); ctx.fill();
   }
+  drawNavLights(h);
   if(h.face!==0) ctx.scale(h.face,1);
   if(h.view>=0) drawRotor(h);
   ctx.restore();
@@ -2420,6 +2628,7 @@ function resize(){
   GROUND_Y = Math.round(H * 0.8);
   shelfY = GROUND_Y - Math.round(Math.min(58,H*.078));
   ranges = buildRanges();
+  city=buildCity();
   if(heli){
     const rest=landingY(heli.x)-22;
     heli.y=heli.landed ? rest : Math.min(rest,heli.y);

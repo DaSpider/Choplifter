@@ -23,9 +23,20 @@ const assert=require('node:assert/strict');
       togglePause();step();
       expect(missionTime===0,'pause freezes sunset');
       togglePause();
-      for(const t of [0,35,65,96]){
+      const weatherCalls=[];
+      mix={play:id=>weatherCalls.push(id)};
+      missionTime=53.99;step();draw();
+      expect(strike && rain>0 && !weatherCalls.includes('trovao'),'lightning before thunder');
+      const at=missionTime;
+      togglePause();step();togglePause();
+      expect(missionTime===at,'paused storm');
+      for(let i=0;i<110;i++)step();
+      expect(weatherCalls.filter(id=>id==='trovao').length===1,'one delayed thunder');
+      mix=null;
+      for(const t of [0,35,65,96,150]){
         missionTime=t;draw();
       }
+      expect(city[1].height>0,'window layer');
       expect(heli.landed && heli.y===shelfY-22 && shelfY<GROUND_Y,'start');
       tanks=[];heli.inv=30;
       Object.assign(heli,{landed:false,x:slopeStart-32,y:GROUND_Y-23,vy:100});
@@ -158,6 +169,7 @@ const assert=require('node:assert/strict');
   await p.setContent(html);
   await p.evaluate(()=>check());
   if(process.env.PREVIEW)await p.screenshot({path:'ladder.png'});
+  await p.emulateMedia({reducedMotion:'reduce'});
   await p.setViewportSize({width:740,height:360});
   await p.evaluate(()=>{window.dispatchEvent(new Event('resize'));check()});
   assert.deepEqual(errors,[]);
