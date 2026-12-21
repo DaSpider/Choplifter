@@ -36,7 +36,6 @@ const assert=require('node:assert/strict');
       for(const t of [0,35,65,96,150]){
         missionTime=t;draw();
       }
-      expect(city[1].height>0,'window layer');
       expect(heli.landed && heli.y===shelfY-22 && shelfY<GROUND_Y,'start');
       tanks=[];heli.inv=30;
       Object.assign(heli,{landed:false,x:slopeStart-32,y:GROUND_Y-23,vy:100});

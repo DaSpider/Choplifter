@@ -21,7 +21,7 @@ Open index.html or open the Revamped HTML directly. Keep the audio folder beside
 
 Listen for radio calls when a compound opens or the cabin fills up. The first storm rolls in about 48 seconds into flight. Thunder follows each lightning strike after a short delay. The browser's reduced motion setting disables lightning flashes.
 
-As night falls, the helicopter searchlight illuminates the rescue area. Look for navigation lights, sweeping beams at the base and city lights in the distance.
+As night falls, the helicopter searchlight illuminates the rescue area. Look for navigation lights and sweeping beams at the base.
 
 ### Local checks
 
