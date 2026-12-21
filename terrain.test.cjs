@@ -207,6 +207,21 @@ const assert=require('node:assert/strict');
       Object.assign(heli,{inv:0,x:2100,y:85,landed:false});
       startFall(-1);advance(300);
       expect(state==='end' && !lives && heli.pilot.landed,'last aircraft loss');
+      startGame();finishLaunch();
+      const shots=[];
+      mix={play:(id,level,pan)=>{if(id==='canhao') shots.push({level,pan})}};
+      const cannonAt=(y,offset)=>{
+        Object.assign(heli,{x:2400,y,vx:0,vy:0,landed:false,inv:5});
+        tanks=[{x:heli.x+offset,dir:1,spd:0,alive:true,cd:0}];
+        eBullets=[];step();
+      };
+      cannonAt(GROUND_Y-32,40);
+      cannonAt(50,40);
+      cannonAt(50,-500);
+      mix=null;
+      expect(shots.length===3 && shots[0].level>.64,'close tank at full volume');
+      expect(shots[1].level<shots[0].level*.65 && shots[2].level<shots[1].level && shots[2].level>.1,'altitude and range attenuation');
+      expect(shots[1].pan>0 && shots[2].pan<0,'tank stereo position');
       for(const tankX of FUEL_CENTERS){
         startGame();finishLaunch();
         Object.assign(heli,{x:tankX,y:shelfY-135,face:0,landed:false});

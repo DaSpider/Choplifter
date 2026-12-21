@@ -1266,7 +1266,10 @@ function update(dt){
         const spd = 290;
         t.firedAt=time;
         eBullets.push({x: t.x + Math.cos(t.ang)*43, y: GROUND_Y - 26 + Math.sin(t.ang)*43, vx: Math.cos(t.ang)*spd, vy: Math.sin(t.ang)*spd, g: 130, life: 3.0, kind:'shell'});
-        sound('canhao',.69,t.x);
+        // Keep close shots at full strength. Scale the audible range with flight height.
+        const range=Math.max(145,GROUND_Y*.46);
+        const distance=Math.hypot(dx,dy);
+        sound('canhao',.69/Math.hypot(1,distance/range),t.x);
       }
     }
   }
