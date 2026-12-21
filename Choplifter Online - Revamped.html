@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>Choplifter — Revamped</title>
+<title>Rescue Flight</title>
 <style>
   :root{--bg:#0b1220;--panel:rgba(9,16,30,.72);--bd:rgba(255,255,255,.16);--tx:#eef5ff;--dim:#9fb2cc;--ac:#38bdf8;--ok:#34d399;--wn:#fbbf24;--bad:#f87171}
   *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -94,8 +94,8 @@
 
 <div class="overlay" id="startOv">
   <div class="card">
-    <div class="title">CHOPLIFTER</div>
-    <div class="sub">Rescue all <span class="missionTotal"></span> hostages. Hover low for the ladder or land for group pickup.</div>
+    <div class="title">RESCUE FLIGHT</div>
+    <div class="sub">Fly left to rescue <span class="missionTotal"></span> hostages or right to explore the coast. Hover low for the ladder or land for group pickup.</div>
     <div class="keys">
       <div class="kbox"><b>← ↑ ↓ →</b><span>Fly • Hold ← or → to turn</span></div>
       <div class="kbox"><b>A</b><span>Turn facing: Left, Front, or Right</span></div>
@@ -128,21 +128,26 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const cv = $('c'), ctx = cv.getContext('2d');
-const W_WORLD = 5000, BASE_X = 3980, BORDER_X = 3560;
+const W_WORLD = 8460, BASE_END = 5000, BASE_X = 3980, BORDER_X = 3560;
 const BARRACK_XS = [520, 1340, 2140, 2940];
 const PER_BARRACK=8, MAX_BOARD=8;
 const TOTAL_HOSTAGES=BARRACK_XS.length*PER_BARRACK;
 for(const label of document.querySelectorAll('.missionTotal')) label.textContent=TOTAL_HOSTAGES;
 
 // The rescue compounds sit on the valley floor. The base occupies the high shelf.
-let shelfY;
+const LIGHTHOUSE=5620, CLIFF=5740, BEACH=5810, SHORE=6030, WRECK=7520;
+const inBase=x=>x>BORDER_X+120 && x<BASE_END;
+let shelfY, seaY;
+let gullStart=null;
 const slopeStart=BORDER_X-135;
 function terrainY(x){
+  if(x>=BEACH) return seaY-12+12*smoothStep((x-BEACH)/(SHORE-BEACH));
+  if(x>CLIFF) return shelfY+(seaY-12-shelfY)*smoothStep((x-CLIFF)/(BEACH-CLIFF));
   const u=Math.max(0,Math.min(1,(x-slopeStart)/135));
   return GROUND_Y-(GROUND_Y-shelfY)*u*u*(3-2*u);
 }
 const skidReach = 26;
-const landingY = x => terrainY(x + skidReach);
+const landingY = x => Math.min(terrainY(x-skidReach),terrainY(x+skidReach));
 let ranges;
 let W = 1280, H = 720, DPR = 1, GROUND_Y = 580;
 let raf = 0, lastT = 0, time = 0;
@@ -180,7 +185,7 @@ function updateRadio(){
   if(missionTime-call.at>2.45) call=null;
 }
 function updateAudio(){
-  mix?.update(state==='play' && !muted && !document.hidden,heli,jets,W,rain);
+  mix?.update(state==='play' && !muted && !document.hidden,heli,jets,W,rain,smoothStep((heli.x-BASE_END)/950));
 }
 document.addEventListener('visibilitychange',updateAudio);
 $('bMusic').addEventListener('click',()=>{
@@ -209,7 +214,7 @@ window.addEventListener('keydown', e => {
     if(k === 'a') turnAction = 'cycle';
     if(k === 'p' || k === 'escape'){ if(state === 'play' || state === 'pause') togglePause(); }
     if(k === 'm') toggleMute();
-    if(k==='h' && state==='play' && !heli.launching && heli.alive && heli.x>BORDER_X &&
+    if(k==='h' && state==='play' && !heli.launching && heli.alive && inBase(heli.x) &&
        time>=testUntil && time>=raidUntil){
       initAudio();
       testUntil=time+4;
@@ -354,6 +359,7 @@ function resetHeli(atBase=true){
 }
 
 function initWorld(){
+  gullStart=null;
   fireball=null; lifeEnd=0;
   rain=0;strike=null;
   call=null; lastCall=-10; lastJetCall=-30;
@@ -371,7 +377,7 @@ function initWorld(){
     {x: 3250, dir: -1, spd: 70, cd: 2.0, ang: -0.55, hp: 2, alive: true}
   ];
   jets = []; mines = []; bullets = []; eBullets = []; parts = []; pops = [];
-  clouds = Array.from({length: 16}, (_,i)=>({
+  clouds = Array.from({length: Math.ceil(W_WORLD/310)}, (_,i)=>({
     x: i * 310 + Math.random()*120,
     sprite: cloudSprites[i%cloudSprites.length],
     y: .12 + Math.random()*.41,
@@ -589,7 +595,7 @@ function hitHeli(b){
 
 function updateDamage(dt){
   if(!heli.alive || !heli.damaged) return;
-  const atBase=heli.landed && heli.x>BORDER_X+120;
+  const atBase=heli.landed && inBase(heli.x);
   heli.repairTime=atBase ? heli.repairTime+dt : 0;
   if(heli.repairTime>=REPAIR_SECONDS){
     heli.damaged=false;
@@ -1108,6 +1114,16 @@ function update(dt){
       heli.vx=0;
     }
     const floor = landingY(heli.x);
+    const overWater=heli.x>=SHORE;
+    if(gullStart===null && heli.x>CLIFF-160){
+      gullStart=missionTime;
+      sound('gaivotas',.34,BEACH);
+    }
+    // Ground effect keeps the skids clear of the surf even with down held.
+    if(overWater && heli.y>seaY-34){
+      heli.y=seaY-34;
+      heli.vy=Math.min(0,heli.vy);
+    }
     // Touch ground check (only when descending)
     if(!heli.landed && heli.vy >= 0 && heli.y >= floor - 22){
       const impact = heli.vy;
@@ -1136,7 +1152,12 @@ function update(dt){
     // Signed elevation of the viewer relative to the rotor plane.
     const view = .17 - .39 * Math.min(1, alt / (GROUND_Y*.82)) + heli.vy*.00024;
     heli.view += (view - heli.view) * Math.min(1, dt*6);
-    if(alt < 120 && Math.random() < (1 - alt/120)*0.45){
+    if(overWater && alt<95 && Math.random()<.8*(1-alt/95)){
+      const dir=Math.random()<.5 ? -1 : 1;
+      parts.push({x:heli.x+dir*(23+Math.random()*31),y:seaY,vx:dir*(65+Math.random()*110),
+        vy:-20-Math.random()*55,g:210,r:1+Math.random()*2,c:'#d7f6ff99',life:.42,t:0});
+    }
+    if(!overWater && alt < 120 && Math.random() < (1 - alt/120)*0.45){
       parts.push({x: heli.x + (Math.random()-0.5)*70, y: floor - 2, vx: (Math.random()-0.5)*150, vy: -20 - Math.random()*35, g: 40, r: 3+Math.random()*4, c:'rgba(214,180,133,.55)', life:0.45, t:0});
     }
 
@@ -1144,7 +1165,7 @@ function update(dt){
     if(keys.has(' ') || keys.has('s') || shootHeld || padFire) fireHeli();
 
     // Unload rescued hostages at base!
-    if(heli.landed && heli.x > BORDER_X + 120 && heli.onboard > 0 && heli.dropCd <= 0){
+    if(heli.landed && inBase(heli.x) && heli.onboard > 0 && heli.dropCd <= 0){
       heli.onboard--;
       heli.dropCd = 0.22;
       hostages.push({
@@ -1235,7 +1256,7 @@ function update(dt){
       }
     }
     if(hit || b.y >= terrainY(b.x) || b.life <= 0){
-      if(!hit && b.y >= terrainY(b.x)) spawnParts(b.x, Math.min(b.y,GROUND_Y), 4, '#d6b485', 80, 160, 2.8, 0.25);
+      if(!hit && b.y >= terrainY(b.x)) spawnParts(b.x, terrainY(b.x), 4, b.x>=SHORE ? '#bcf3ff' : '#d6b485', 80, 160, 2.8, 0.25);
       bullets.splice(i,1);
     }
   }
@@ -1536,7 +1557,7 @@ function beam(x,y,tx,spread,intensity,tint){
 function drawSearchlights(night){
   if(night<.02) return;
   // Watchtower and a smaller perimeter light at the far end of the base.
-  for(const [x,y,phase] of [[BORDER_X+16,shelfY-88,0],[W_WORLD-35,shelfY-72,2]]){
+  for(const [x,y,phase] of [[BORDER_X+16,shelfY-88,0],[BASE_END-35,shelfY-72,2]]){
     if(x<camX-270 || x>camX+W+270) continue;
     const tx=x-112+128*Math.sin(missionTime*.72+phase);
     if(phase){
@@ -1819,16 +1840,30 @@ function draw(){
 
   ctx.globalAlpha=1;
   drawStormSky();
+  ctx.save();
+  if(camX+W>BASE_END){
+    // Descending headland silhouette ends the parallax strips at the coast.
+    ctx.beginPath();ctx.moveTo(-30,-30);ctx.lineTo(BASE_END-camX,-30);
+    for(let x=BASE_END;x<=CLIFF;x+=8){
+      const u=(x-BASE_END)/(CLIFF-BASE_END);
+      ctx.lineTo(x-camX,GROUND_Y*(.24+.66*Math.sqrt(u))+
+        (12*Math.sin(x/41)+4*Math.sin(x/9)+3*Math.sin(x))*(1-u));
+    }
+    ctx.lineTo(CLIFF-camX,H+30);ctx.lineTo(-30,H+30);ctx.clip();
+  }
   for(const layer of ranges){
     const {strip,speed,floor}=layer;
     ctx.drawImage(strip,-30-camX*speed,GROUND_Y-floor);
   }
 
+  ctx.restore();
   // World space
   ctx.save();
   ctx.translate(-camX, 0);
 
+  if(camX+W>LIGHTHOUSE-180) drawOcean(night);
   drawCanyon();
+  if(camX+W>BASE_END-40 && camX<SHORE+1800) drawCoast();
   // Ground detail ticks & rocks
   ctx.fillStyle = 'rgba(72,42,20,.45)';
   for(let x=60; x<W_WORLD; x+=110){
@@ -1852,6 +1887,7 @@ function draw(){
     glow(BASE_X-115,shelfY-78,48,'#81d5ed35');
     ctx.globalAlpha=1;
   }
+  if(camX+W>LIGHTHOUSE-750) drawMaritimeLights(night);
   drawFlag(1-.43*night);
   drawSearchlights(night);
   drawLadder();
@@ -2034,8 +2070,238 @@ function buildRanges(){
   ];
 }
 
+// The horizon is behind the aircraft. The near strip at seaY is the flight plane.
+function drawOcean(night){
+  const t=missionTime, horizon=GROUND_Y*.765, depth=H-horizon;
+  const left=Math.max(LIGHTHOUSE-180,camX-24), right=camX+W+24;
+  const sunset=smoothStep(t/67), sun=camX+W*(.71+.13*sunset-.07*camX/W_WORLD);
+  const moon=camX+W*(.18+.22*smoothStep((t-36)/60)-.06*camX/W_WORLD+.07*Math.sin(t/105));
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(LIGHTHOUSE-180,horizon);
+  for(let i=1;i<=24;i++){
+    const u=i/24;
+    ctx.lineTo(LIGHTHOUSE-180+u*248+Math.sin(i*17)*9,horizon+u*(shelfY-horizon+5));
+  }
+  ctx.lineTo(CLIFF,H+30);ctx.lineTo(right,H+30);ctx.lineTo(right,horizon);ctx.clip();
+  const water=ctx.createLinearGradient(0,horizon,0,H);
+  water.addColorStop(0,'#809aa3');water.addColorStop(.06,'#426683');
+  water.addColorStop(.4,'#225673');water.addColorStop(.68,'#126074');water.addColorStop(1,'#082a45');
+  ctx.fillStyle=water;ctx.fillRect(left,horizon,right-left,depth+30);
+  const haze=ctx.createLinearGradient(0,horizon,0,horizon+depth*.6);
+  haze.addColorStop(0,'#ffb08b');haze.addColorStop(1,'#fa8c8200');
+  ctx.globalAlpha=(.33+.42*sunset)*(1-night);ctx.fillStyle=haze;
+  ctx.fillRect(left,horizon,right-left,depth);
+  ctx.globalAlpha=1;
+  // Broken crests move more slowly and pack closer together near the horizon.
+  for(let i=0;i<36;i++){
+    const d=(i+.3)/34, y=horizon+d*d*depth;
+    const period=28+110*d, shift=(i*213.7+t*(5+d*28)+camX*(.1+d*.9))%period;
+    ctx.strokeStyle=i%3===1 ? '#03193852' : '#bfe7f84a';
+    ctx.lineWidth=.55+d*d*2;
+    ctx.beginPath();
+    for(let x=camX-2*period-shift;x<right;x+=period){
+      const phase=x*.043+i*23+t*1.7;
+      const crest=y+d*4*Math.sin(phase);
+      ctx.moveTo(x,crest);
+      ctx.quadraticCurveTo(x+period*.21,crest-4*d,x+period*(.34+.23*Math.cos(phase)),crest+1.5*d);
+    }
+    ctx.stroke();
+  }
+  // Small patches of white water on the face of the incoming swells.
+  for(let i=0;i<7;i++){
+    const d=(i+1)/7, y=horizon+depth*(.21+d*.77);
+    const speed=18+41*d, height=(2+5*d)*(1+rain*.5);
+    ctx.beginPath();
+    for(let x=left;x<=right+6;x+=6){
+      const phase=(x-camX*(1-d)+t*speed+i*183)/(19+d*23);
+      const wave=Math.sin(phase)+.44*Math.sin(phase*2.3+i)+.25*Math.cos(phase*4.45);
+      ctx.lineTo(x,y-height*wave);
+    }
+    ctx.strokeStyle='rgba(204,246,250,.18)';ctx.lineWidth=d*1.3;ctx.stroke();
+    ctx.lineTo(right,H+30);ctx.lineTo(left,H+30);ctx.closePath();
+    const shade=ctx.createLinearGradient(0,y-height,0,y+height*3);
+    shade.addColorStop(0,'#062f4d75');shade.addColorStop(1,'#003b5b00');
+    ctx.fillStyle=shade;ctx.fill();
+  }
+  function reflection(center,alpha,color){
+    if(alpha<.01) return;
+    ctx.fillStyle=color;
+    for(let i=0;i<122;i++){
+      const d=i/122, phase=t*(2+d)+i*47;
+      const x=center+Math.sin(phase*.51)*(18+100*d)*Math.cos(i*18);
+      const w=(7+55*d)*(1+.73*Math.sin(phase));
+      ctx.globalAlpha=alpha*(.2+.58*Math.cos(phase)**2)*(1-.86*d);
+      ctx.fillRect(x-w/2,horizon+d*d*depth,w,1+2*d);
+    }
+  }
+  reflection(sun,(1-rain)*(1-smoothStep((sunset-.69)/.31)),'#ffdc93');
+  reflection(moon,night*(1-rain),'#d8faff');
+  ctx.globalAlpha=1;
+  if(heli.alive && heli.x>=SHORE){
+    const wash=smoothStep(1-(seaY-34-heli.y)/135);
+    ctx.strokeStyle='#e0ffff';ctx.lineWidth=2;
+    for(let i=0;i<4;i++){
+      const age=(t*1.45+i/4)%1;
+      ctx.globalAlpha=wash*(1-age)*.66;
+      ctx.beginPath();ctx.ellipse(heli.x,seaY,32+age*78,3+age*10,0,0,Math.PI*2);ctx.stroke();
+    }
+  }
+  ctx.restore();
+  if(camX<WRECK+290 && right>WRECK-210) drawWreck(horizon+depth*.27,t);
+}
+
+function drawWreck(y,t){
+  ctx.save();
+  ctx.translate(WRECK,y+2*Math.sin(t*1.6));
+  for(let i=0;i<25;i++){
+    const a=(t*.18+i/25)%1;
+    ctx.globalAlpha=.4*(1-a);
+    glow(99+a*139+8*Math.sin(15*a),-81-119*a,13+38*a,'#292537e6');
+  }
+  ctx.globalAlpha=1;
+  ctx.save();ctx.beginPath();ctx.rect(-200,-250,400,252);ctx.clip();
+  ctx.rotate(-.155+.013*Math.sin(t));
+  const rect=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h)};
+  ctx.fillStyle='#1e303e';ctx.beginPath();ctx.moveTo(-164,-16);ctx.lineTo(145,-16);
+  ctx.lineTo(128,23);ctx.lineTo(-137,24);ctx.closePath();ctx.fill();
+  rect(-126,7,255,12,'#943f2e');
+  rect(-151,-17,297,3,'#9d7651');
+  for(let i=0;i<4;i++){
+    const x=-110+i*39;
+    rect(x,-34,37,17,['#7c423c','#4e605e','#915b36','#4c515a'][i]);
+    for(let j=0;j<7;j++) rect(x+3+j*5,-33,2,15,'#0003');
+  }
+  rect(49,-54,47,37,'#c1b59a');rect(42,-59,59,14,'#e0d6be');
+  for(let i=0;i<7;i++) rect(45+8*i,-56,6,5,'#293744');
+  rect(62,-93,2,34,'#233342');rect(53,-83,22,2,'#334153');
+  rect(100,-58,18,41,'#9e4932');rect(100,-65,18,9,'#223242');
+  rect(-43,-87,3,57,'#302c38');rect(-58,-73,34,2,'#363542');
+  ctx.strokeStyle='#393947';ctx.beginPath();ctx.moveTo(-135,-17);ctx.lineTo(-42,-85);
+  ctx.lineTo(42,-31);ctx.moveTo(63,-87);ctx.lineTo(137,-17);ctx.stroke();
+  glow(100,-58,29+4*Math.sin(t*9),'#ff7618d9');
+  ctx.restore();
+  for(let i=0;i<32;i++){
+    ctx.fillStyle=i%2 ? '#cce7ed96' : '#1833497d';
+    ctx.fillRect(-137+i*8+Math.sin(i+t)*7,Math.sin(i*9+t*2)*4,18,2);
+  }
+  ctx.restore();
+}
+
+function drawCoast(){
+  const t=missionTime;
+  ctx.save();
+  const box=(x,y,w,h,c)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h)};
+  const line=(x,y,u,v,c,w=1)=>{
+    ctx.strokeStyle=c;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(u,v);ctx.stroke();
+  };
+  // The tidal edge curves toward the horizon, with two receding foam lines.
+  const tide=(y,phase)=>SHORE+(y-seaY)*.85+13*Math.sin(t*1.6+phase+y*.053)+4*Math.sin(y*.23+t);
+  const sand=ctx.createLinearGradient(0,seaY-20,0,H);
+  sand.addColorStop(0,'#efd199');sand.addColorStop(1,'#b87c59');
+  ctx.fillStyle=sand;ctx.beginPath();ctx.moveTo(CLIFF-3,seaY-12);
+  ctx.lineTo(SHORE-25,seaY-12);
+  for(let y=seaY-12;y<=H+26;y+=2) ctx.lineTo(tide(y,0),y);
+  ctx.lineTo(CLIFF-3,H+26);ctx.fill();
+  for(let i=0;i<3;i++){
+    ctx.beginPath();
+    for(let y=seaY-12;y<=H+26;y+=2) ctx.lineTo(tide(y,i*.55)+i*14,y);
+    ctx.strokeStyle=['#f3fcf8ba','#afeced79','#cdfcf555'][i];ctx.lineWidth=[6,4,2][i];ctx.stroke();
+  }
+  // Strata and fractured rock under the coastal road.
+  for(let i=0;i<9;i++){
+    ctx.fillStyle=['#654838','#866045','#68463e','#a06e4e'][i%4];
+    ctx.beginPath();ctx.moveTo(CLIFF-3,shelfY);
+    for(let j=0;j<=7;j++){
+      const x=CLIFF+10*j;
+      ctx.lineTo(x,terrainY(x)+i*(H-shelfY)/7+Math.sin(i+j)*4);
+    }
+    ctx.lineTo(BEACH+26,H+30);ctx.lineTo(CLIFF-3,H+30);ctx.fill();
+  }
+  for(let i=0;i<21;i++){
+    const x=CLIFF+16+i*6,y=seaY+9+Math.sin(i*23)*7,r=4+(i*37)%10;
+    ctx.fillStyle=i%3 ? '#805844' : '#543e36';ctx.beginPath();
+    ctx.ellipse(x,y,r,r*.58,-.25,0,Math.PI*2);ctx.fill();
+  }
+  for(let i=0;i<54;i++){
+    const x=BASE_END+12+(i*157+i*i*13)%710, y=shelfY+24+(i*73+i*i*7)%Math.max(1,H-shelfY-22);
+    ctx.fillStyle='#533c342e';ctx.beginPath();ctx.ellipse(x,y,4+i%11,1+i%3,-.08,0,Math.PI*2);ctx.fill();
+  }
+  box(BASE_END,shelfY,CLIFF-BASE_END,18,'#465058');
+  for(let x=BASE_END+8;x<CLIFF-30;x+=54) box(x,shelfY+8,31,2,'#e6c882');
+  for(let x=BASE_END+64;x<=LIGHTHOUSE-140;x+=135){
+    box(x-3,shelfY-105,6,105,'#493933');box(x-17,shelfY-96,34,4,'#44322c');
+    for(const dx of [-13,13]){
+      box(x+dx-2,shelfY-101,4,7,'#697e77');
+      if(x===BASE_END+64) continue;
+      ctx.beginPath();ctx.moveTo(x+dx-135,shelfY-100);
+      ctx.quadraticCurveTo(x+dx-65,shelfY-79,x+dx,shelfY-100);
+      ctx.strokeStyle='#282637';ctx.lineWidth=1.3;ctx.stroke();
+    }
+  }
+  ctx.translate(LIGHTHOUSE,shelfY);
+  const scale=Math.min(1,shelfY/255);
+  ctx.scale(scale,scale);
+  box(-85,-38,67,38,'#d4b486');box(-77,-27,12,27,'#253442');box(-51,-28,18,13,'#405762');
+  box(-91,-45,77,8,'#8a4534');
+  ctx.save();
+  ctx.beginPath();ctx.moveTo(-31,0);ctx.lineTo(-17,-141);ctx.lineTo(17,-141);ctx.lineTo(31,0);ctx.clip();
+  box(-32,-141,64,142,'#ffedc8');
+  for(const y of [-124,-64]) box(-32,y,64,27,'#bb4631');
+  const shade=ctx.createLinearGradient(-29,0,29,0);
+  shade.addColorStop(0,'#182139ac');shade.addColorStop(.7,'#43323300');shade.addColorStop(1,'#fbe09b61');
+  box(-32,-141,64,142,shade);
+  for(let i=0;i<3;i++) box(-3,-42-i*35,6,13,'#203340');
+  box(-7,-24,14,24,'#433e40');ctx.restore();
+  box(-26,-144,52,7,'#202f3c');box(-15,-171,30,27,'#323d49');
+  box(-13,-168,26,19,'#ffdf86');
+  for(let x=-24;x<=24;x+=8) box(x,-157,1.7,14,'#232e39');
+  box(-25,-157,50,2,'#263441');
+  ctx.fillStyle='#77392f';ctx.beginPath();ctx.moveTo(-21,-170);ctx.lineTo(0,-186);ctx.lineTo(21,-170);ctx.fill();
+  box(-1,-197,2,16,'#263441');ctx.restore();
+
+  const age=gullStart===null ? 0 : t-gullStart;
+  if(age>12) return;
+  ctx.save();ctx.strokeStyle='#fff5dc';ctx.lineWidth=2;
+  for(let i=0;i<8;i++){
+    const a=Math.max(0,age-i*.13), x=BEACH+52+i*19+a*(66+(i*37)%59);
+    const y=seaY-12-(72+(i*71)%135)*(1-Math.exp(-a*1.4))+Math.sin(3*a+i)*4;
+    const wing=a ? 6*Math.sin(a*11+i) : -1;
+    ctx.beginPath();ctx.moveTo(x-9,y-wing);ctx.quadraticCurveTo(x-4,y-5,x,y);
+    ctx.quadraticCurveTo(x+4,y-5,x+9,y-wing);ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawMaritimeLights(night){
+  if(camX<WRECK+180 && camX+W>WRECK-180){
+    const y=GROUND_Y*.765+(H-GROUND_Y*.765)*.27+2*Math.sin(missionTime*1.6);
+    ctx.save();ctx.translate(WRECK,y);ctx.rotate(-.155+.013*Math.sin(missionTime));
+    ctx.globalAlpha=night;
+    glow(62,-93,11,'#ff4737ed');glow(100,-58,32,'#ff7618b0');
+    ctx.fillStyle='#ffd182';
+    for(const x of [45,53,77,93]) ctx.fillRect(x,-56,6,5);
+    ctx.restore();
+  }
+  if(camX>LIGHTHOUSE+700) return;
+  const y=shelfY-159*Math.min(1,shelfY/255), sweep=Math.cos(missionTime*1.23);
+  ctx.save();
+  ctx.translate(LIGHTHOUSE,y);
+  if(Math.abs(sweep)>.05){
+    ctx.scale(sweep,1);
+    const beam=ctx.createLinearGradient(0,0,670,0);
+    beam.addColorStop(0,'#fff3baab');beam.addColorStop(1,'#ffe69f00');
+    ctx.globalAlpha=.14+.86*night;ctx.fillStyle=beam;
+    ctx.beginPath();ctx.moveTo(0,-5);ctx.lineTo(670,-48);ctx.lineTo(670,90);ctx.lineTo(0,5);ctx.fill();
+  }
+  ctx.restore();
+  glow(LIGHTHOUSE,y,24+night*42,'#ffde819c');
+  glow(LIGHTHOUSE,y,10,'#fffbe4ff');
+}
+
 function drawCanyon(){
-  const left=Math.floor((camX-80)/60)*60, right=camX+W+80;
+  const left=Math.floor((camX-80)/60)*60, right=Math.min(CLIFF,camX+W+80);
+  if(left>=right) return;
   const soil=ctx.createLinearGradient(0,shelfY,0,H);
   soil.addColorStop(0,'#cd9661');soil.addColorStop(.42,'#a36c44');soil.addColorStop(1,'#503221');
   ctx.beginPath();ctx.moveTo(left,terrainY(left)+2);
@@ -2068,7 +2334,7 @@ function drawCanyon(){
 // The perimeter is behind the landing pad. Cache its fine mesh at 2x resolution.
 function buildPerimeter(){
   const sprite=document.createElement('canvas');
-  const width=W_WORLD-BORDER_X;
+  const width=BASE_END-BORDER_X;
   sprite.width=width*2; sprite.height=300;
   const g=sprite.getContext('2d');
   g.scale(2,2); g.translate(0,150);
@@ -2214,7 +2480,7 @@ function drawRadarDish(x,y){
 }
 
 function drawBorder(){
-  if(camX+W<BORDER_X-15) return;
+  if(camX+W<BORDER_X-15 || camX>BASE_END+20) return;
   ctx.drawImage(perimeter,BORDER_X,GROUND_Y-150,perimeter.width/2,150);
   drawSiren(BORDER_X+55,GROUND_Y-124,time<raidUntil || time<testUntil || heli.launching);
   ctx.fillStyle=Math.sin(time*4)>0 ? '#75ffd0' : '#2ec599';
@@ -2224,7 +2490,7 @@ function drawBorder(){
 // Service apron beyond the rescue office.
 function drawDepot(){
   const start=DEPOT_X;
-  if(camX+W<start-20) return;
+  if(camX+W<start-20 || camX>BASE_END+20) return;
   ctx.save();
   ctx.translate(start,GROUND_Y);
   const box=(x,y,w,h,color)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h)};
@@ -2752,7 +3018,10 @@ function drawRadar(){
   const sx = x => rx + 8 + (x / W_WORLD) * (rw - 16);
   // Safe base line
   ctx.fillStyle = 'rgba(52,211,153,.35)';
-  ctx.fillRect(sx(BORDER_X), ry + 3, sx(W_WORLD) - sx(BORDER_X), rh - 6);
+  ctx.fillRect(sx(BORDER_X), ry + 3, sx(BASE_END) - sx(BORDER_X), rh - 6);
+  ctx.fillStyle='#2386b78c';ctx.fillRect(sx(SHORE),ry+3,sx(W_WORLD)-sx(SHORE),rh-6);
+  ctx.fillStyle='#ffdda0';ctx.fillRect(sx(LIGHTHOUSE)-1,ry+4,3,10);
+  ctx.fillStyle='#93d3e5';ctx.fillRect(sx(WRECK)-4,ry+8,8,3);
   // Barracks
   for(const b of barracks){
     ctx.fillStyle = b.open ? '#475569' : '#fbbf24';
@@ -2783,6 +3052,7 @@ function resize(){
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   GROUND_Y = Math.round(H * 0.8);
   shelfY = GROUND_Y - Math.round(Math.min(58,H*.078));
+  seaY=GROUND_Y+Math.min(44,Math.round(H*.052));
   ranges = buildRanges();
   if(heli){
     const rest=landingY(heli.x)-22;

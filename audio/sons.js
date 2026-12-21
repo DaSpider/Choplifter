@@ -143,6 +143,23 @@ const Sons = (() => {
     const pressure=decay(t,1.25)+.61*decay(Math.abs(t-.54),4)+.42*decay(Math.abs(t-1.18),2.9);
     return clamp(t/.035)*(.52*rumble*pressure+.46*air(t+ear*.18,1450)*decay(t,9));
   });
+  // Slow breakers and a broad gust of wind. Integer cycles span the eight-second loop.
+  add('mar','Oceano · ondas e vento',8,(t,ear)=>{
+    const x=t+ear*.39, swell=(1+sin(.25*t+.08*sin(.375*t)+ear*.045))*.5;
+    const surf=.17*air(x,480)+.12*air(x,1650)+.105*air(x,7800);
+    return (.28+.84*swell*swell)*surf+.11*air(x,205)*(.8+.19*sin(.375*x));
+  },true);
+  add('gaivotas','Gaivotas',2.7,(t,ear)=>{
+    let v=0;
+    for(const start of [.08,.64,1.56,1.89]){
+      const a=t-start-ear*.0004;
+      if(a<0 || a>.51) continue;
+      const pitch=start<1 ? 1130 : 1480;
+      const phase=pitch*a-350*a*a+.056*sin(19*a);
+      v+=Math.sin(Math.PI*a/.51)**2*(.21*sin(phase)+.09*sin(2*phase)+.04*air(a,6200));
+    }
+    return v;
+  });
   add('chuva','Chuva',4,(t,ear)=>{
     const x=t+ear*.43;
     const bed=.12*air(x,900)+.09*air(x,5800)+.07*(air(x,11900)-air(x,3400));

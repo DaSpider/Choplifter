@@ -25,7 +25,7 @@ function createMix(ctx) {
   }
   const rotor=voice('rotor',0);
   const jets=new Map();
-  let rainfall;
+  let rainfall, surf;
   let music, enabled=false, duckUntil=0;
   function play(id,level=.6,pan=0){
     const now=ctx.currentTime;
@@ -57,9 +57,11 @@ function createMix(ctx) {
     ramp.level.setTargetAtTime(id==='chamada' ? .3 : id==='partida' ? .52 : .42,ctx.currentTime,.024);
     ramp.level.setTargetAtTime(0,rampEnd-.36,.072);
   }
-  function update(active,heli,planes,width,rain=0){
+  function update(active,heli,planes,width,rain=0,coast=0){
     const now=ctx.currentTime;
     master.gain.setTargetAtTime(active?.87:0,now,.012);
+    if(active && coast>0 && !surf) surf=voice('mar',0);
+    if(surf) surf.level.setTargetAtTime(coast*.42,now,.26);
     if(active && rain>0 && !rainfall) rainfall=voice('chuva',0);
     if(rainfall) rainfall.level.setTargetAtTime(.17*rain,now,.2);
     if(music) music.level.setTargetAtTime(enabled?(now<duckUntil?.065:.21):0,now,.08);
@@ -91,6 +93,7 @@ function createMix(ctx) {
   function dispose(){
     update(false,{vx:0,vy:0},[],0);
     rotor.source.stop(ctx.currentTime+.1);
+    surf?.source.stop(ctx.currentTime+.1);
     rainfall?.source.stop(ctx.currentTime+.1);
     music?.source.stop(ctx.currentTime+.1);
     rotor.source.onended=()=>limiter.disconnect();
