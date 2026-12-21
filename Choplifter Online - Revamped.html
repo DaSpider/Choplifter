@@ -344,6 +344,7 @@ function resetHeli(atBase=true){
     landed: true,
     onboard: 0,
     fireCd: 0,
+    damaged:false, repairTime:0, smokeCd:0,
     inv: atBase ? 1.8 : 2.6,
     alive: true,
     respawn: 0,
@@ -560,6 +561,37 @@ function breachBarrack(b){
   b.released = PER_BARRACK;
 }
 
+// Armor absorbs one enemy projectile. Collisions still destroy the aircraft.
+const REPAIR_SECONDS=2;
+function hitHeli(b){
+  if(!heli.alive || heli.inv>0) return;
+  if(heli.damaged) return damageHeli();
+  heli.damaged=true;
+  shake=Math.max(shake,6);
+  sound('impacto',.83);
+  spawnParts(b.x,b.y,16,'#ffc15e',150,220,3,.42);
+  spawnParts(b.x,b.y,6,'#fff6cd',80,120,2,.26);
+}
+
+function updateDamage(dt){
+  if(!heli.alive || !heli.damaged) return;
+  const atBase=heli.landed && heli.x>BORDER_X+120;
+  heli.repairTime=atBase ? heli.repairTime+dt : 0;
+  if(heli.repairTime>=REPAIR_SECONDS){
+    heli.damaged=false;
+    heli.repairTime=heli.smokeCd=0;
+    spawnPop(heli.x,heli.y-34,'REPAIRED','#6ee7b7');
+    return;
+  }
+  heli.smokeCd-=dt;
+  if(heli.smokeCd<=0){
+    heli.smokeCd=.055;
+    parts.push({x:heli.x-12*heli.face,y:heli.y-9,
+      vx:heli.vx*.15+Math.random()*24-12,vy:-30-Math.random()*18,
+      g:-12,r:4+Math.random()*3,c:'rgba(45,48,55,.76)',life:.88,t:0,smoke:true});
+  }
+}
+
 function damageHeli(hardCrash=false){
   if(!heli.alive || (!hardCrash && heli.inv > 0)) return;
   heli.alive = false;
@@ -614,6 +646,7 @@ function updateParticles(dt){
   for(let i=parts.length-1;i>=0;i--){
     const p = parts[i];
     p.t += dt; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+    if(p.smoke) p.r+=11*dt;
     if(p.t >= p.life) parts.splice(i,1);
   }
   for(let i=pops.length-1;i>=0;i--){
@@ -978,6 +1011,8 @@ function update(dt){
       }
     }
 
+    updateDamage(dt);
+
     // Rotor speed & tilt (level on ground; responsive pitch for aiming in flight)
     heli.engineAge+=dt;
     heli.rotor += dt * (heli.landed ? 22*smoothStep(heli.engineAge/3) : 34);
@@ -1199,7 +1234,7 @@ function update(dt){
     b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
     if(b.y < terrainY(b.x) && heli.alive && Math.abs(b.x - heli.x) < 28 && Math.abs(b.y - heli.y) < 16){
       eBullets.splice(i,1);
-      damageHeli();
+      hitHeli(b);
       continue;
     }
     if(b.y >= terrainY(b.x)){
@@ -1752,6 +1787,18 @@ function draw(){
   ctx.restore(); // launch camera
 
   drawRain();
+  if(heli.alive && heli.damaged){
+    const x=Math.max(78,Math.min(W-78,heli.x-camX));
+    const y=heli.y<100 ? heli.y+45 : heli.y-48;
+    const label=heli.repairTime>0
+      ? 'REPAIR '+Math.floor(100*heli.repairTime/REPAIR_SECONDS)+'%'
+      : 'RETURN TO BASE';
+    ctx.save();
+    ctx.fillStyle='#211709e6';ctx.beginPath();ctx.roundRect(x-55,y-12,110,20,6);ctx.fill();
+    ctx.font='bold 11px system-ui';ctx.textAlign='center';
+    ctx.fillStyle='#ffca69';ctx.fillText(label,x,y+2);
+    ctx.restore();
+  }
   if(call?.started && !fireball && state==='play'){
     ctx.save();
     ctx.font='600 12px system-ui';ctx.textAlign='center';
@@ -2559,6 +2606,12 @@ function drawHeli(){
     ctx.fillStyle = '#1e293b'; ctx.fillRect(20, 7, 10, 4);
     ctx.fillStyle = 'rgba(253,224,71,.7)';
     ctx.beginPath(); ctx.moveTo(42, 9); ctx.lineTo(35, 5.5); ctx.lineTo(35, 12.5); ctx.closePath(); ctx.fill();
+  }
+  if(h.damaged){
+    const x=h.face===0 ? 0 : -12;
+    ctx.fillStyle='#292733';
+    ctx.beginPath();ctx.ellipse(x,-6,6,4,.3,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#ff9d33';ctx.fillRect(x-2,-8,4,2);
   }
   drawNavLights(h);
   if(h.face!==0) ctx.scale(h.face,1);
